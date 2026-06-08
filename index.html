@@ -28,6 +28,16 @@
       const canvas = document.getElementById("renderCanvas");
       const engine = new BABYLON.Engine(canvas, true);
 
+      navigator.xr.isSessionSupported('immersive-vr').then((supported) => {
+    if (supported) {
+        console.log("WebXR поддерживается и готов к работе!");
+    } else {
+        console.error("WebXR не поддерживается этим браузером или гарнитура не обнаружена.");
+    }
+}).catch((err) => {
+    console.error("Ошибка проверки WebXR. Скорее всего, страница открыта не через HTTPS/Localhost:", err);
+});
+
       // Размер нашего фундаментального куба (Длина стороны L)
       const L = 20.0;
       const halfL = L / 2;
