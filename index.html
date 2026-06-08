@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <title>VR 3-Torus Space in BabylonJS</title>
+    <script src="https://cdn.babylonjs.com/babylon.js"></script>
+    <script src="https://cdn.babylonjs.com/loaders/babylonjs.loaders.min.js"></script>
+    <style>
+      html,
+      body {
+        overflow: hidden;
+        width: 100%;
+        height: 100%;
+        margin: 0;
+        padding: 0;
+      }
+      #renderCanvas {
+        width: 100%;
+        height: 100%;
+        touch-action: none;
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="renderCanvas"></canvas>
+
+    <script>
+      const canvas = document.getElementById("renderCanvas");
+      const engine = new BABYLON.Engine(canvas, true);
+
+      // Размер нашего фундаментального куба (Длина стороны L)
+      const L = 20.0;
+      const halfL = L / 2;
+
+      const createScene = async function () {
+        const scene = new BABYLON.Scene(engine);
+        scene.clearColor = new BABYLON.Color3(0.05, 0.05, 0.1);
+
+        // Источники света
+        const light = new BABYLON.HemisphericLight(
+          "light",
+          new BABYLON.Vector3(0, 1, 0),
+          scene,
+        );
+        light.intensity = 0.7;
+
+        // Базовая не-VR камера для отладки на десктопе (если VR недоступен)
+        const fallbackCamera = new BABYLON.FreeCamera(
+          "fallbackCamera",
+          new BABYLON.Vector3(0, 0, 0),
+          scene,
+        );
+        fallbackCamera.attachControl(canvas, true);
+
+        // Включаем WebXR (VR опыт)
+        const xrHelper = await scene.createDefaultXRExperienceAsync({
+          disableTeleportation: true, // Отключаем телепортацию, чтобы не ломать топологию тора
+        });
+
+        // Настройка плавного перемещения (Smooth Locomotion) с контроллеров VR
+        if (xrHelper.input) {
+          xrHelper.baseExperience.onStateChangedObservable.add((state) => {
+            if (state === BABYLON.WebXRState.IN_XR) {
+              // Настраиваем перемещение с помощью стика
+              const featureManager = xrHelper.baseExperience.featuresManager;
+              featureManager.enableFeature(
+                BABYLON.WebXRFeatureName.MOVEMENT,
+                "latest",
+                {
+                  xrInput: xrHelper.input,
+                  movementSpeed: 0.1,
+                  rotationSpeed: 0.3,
+                },
+              );
+            }
+          });
+        }
+
+        // Визуализируем границы нашей "фундаментальной комнаты" (опционально)
+        // Чтобы пользователь понимал, где происходит склейка сторон
+        const boundsBox = BABYLON.MeshBuilder.CreateBox(
+          "boundsBox",
+          { size: L },
+          scene,
+        );
+        const boxMaterial = new BABYLON.StandardMaterial("boxMat", scene);
+        boxMaterial.wireframe = true;
+        boxMaterial.diffuseColor = new BABYLON.Color3(0.3, 0.3, 0.3);
+        boundsBox.material = boxMaterial;
+
+        // Наполняем тор случайными объектами (ориентирами)
+        const count = 50;
+        const sphereTemplate = BABYLON.MeshBuilder.CreateSphere(
+          "sphere",
+          { diameter: 0.5 },
+          scene,
+        );
+
+        // Используем Thin Instances для оптимизации рендеринга множества объектов
+        const matrices = new Float32Array(count * 16);
+        for (let i = 0; i < count; i++) {
+          const matrix = BABYLON.Matrix.Translation(
+            (Math.random() - 0.5) * (L - 1),
+            (Math.random() - 0.5) * (L - 1),
+            (Math.random() - 0.5) * (L - 1),
+          );
+          matrix.copyToArray(matrices, i * 16);
+        }
+        sphereTemplate.thinInstanceSetBuffer("matrix", matrices, 16);
+
+        // Функция зацикливания координат вектора (кастомный тор-оператор)
+        function wrapVector(vector) {
+          if (vector.x > halfL) vector.x -= L;
+          if (vector.x < -halfL) vector.x += L;
+
+          if (vector.y > halfL) vector.y -= L;
+          if (vector.y < -halfL) vector.y += L;
+
+          if (vector.z > halfL) vector.z -= L;
+          if (vector.z < -halfL) vector.z += L;
+        }
+
+        // Главный цикл рендеринга: проверяем положение активной камеры на каждом кадре
+        scene.onBeforeRenderObservable.add(() => {
+          // Определяем, какая камера сейчас активна (VR-гарнитура или десктопная)
+          let activeCam = scene.activeCamera;
+
+          if (xrHelper.baseExperience.state === BABYLON.WebXRState.IN_XR) {
+            // В WebXR главным является базовый источник (cameraRig или сама xr-камера)
+            activeCam = xrHelper.baseExperience.camera;
+          }
+
+          if (activeCam) {
+            // Важно: в VR мы перемещаем не просто саму виртуальную камеру (глаза),
+            // а базовую позицию пользователя в пространстве (position)
+            wrapVector(activeCam.position);
+          }
+        });
+
+        return scene;
+      };
+
+      createScene().then((scene) => {
+        engine.runRenderLoop(function () {
+          scene.render();
+        });
+      });
+
+      window.addEventListener("resize", function () {
+        engine.resize();
+      });
+    </script>
+  </body>
+</html>
